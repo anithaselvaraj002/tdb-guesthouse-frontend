@@ -1,10 +1,12 @@
 import type { GuestHouse } from "../types";
 import { formatDate } from "../utils/date";
+import { translate, type Language } from "../utils/i18n";
 
 interface GuestHouseFiltersProps {
   houses: GuestHouse[];
   houseId: string;
   date: string;
+  language: Language;
   onHouseChange: (houseId: string) => void;
   onDateChange: (date: string) => void;
 }
@@ -13,6 +15,7 @@ export default function GuestHouseFilters({
   houses,
   houseId,
   date,
+  language,
   onHouseChange,
   onDateChange,
 }: GuestHouseFiltersProps) {
@@ -21,7 +24,7 @@ export default function GuestHouseFilters({
   return (
     <section className="grid gap-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:grid-cols-2">
       <label className="block text-sm font-semibold text-slate-700">
-        Guest house
+        {translate(language, "guestHouse")}
         <select
           value={houseId}
           onChange={(event) => onHouseChange(event.target.value)}
@@ -35,7 +38,7 @@ export default function GuestHouseFilters({
         </select>
       </label>
       <label className="block text-sm font-semibold text-slate-700">
-        Select night
+        {translate(language, "selectNight")}
         <select
           value={date}
           onChange={(event) => onDateChange(event.target.value)}
@@ -43,7 +46,7 @@ export default function GuestHouseFilters({
         >
           {(selectedHouse?.nights ?? []).map((night) => (
             <option key={night.date} value={night.date}>
-              {formatDate(night.date)}
+              {formatDate(night.date, language)}
             </option>
           ))}
         </select>

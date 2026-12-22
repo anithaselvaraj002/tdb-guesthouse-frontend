@@ -4,6 +4,7 @@ import type {
   GuestHouse,
   RoomType,
 } from "../types";
+import { getTodayInIndia, isCheckInPassed } from "../utils/date";
 
 const HOUSE_NAMES = [
   "Sree Padmanabha Guest House",
@@ -25,12 +26,11 @@ const ROOM_TYPES: Omit<RoomType, "remaining" | "checkInTime">[] = [
 ];
 
 function dateKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 }
 
 function makeSeed(): GuestHouse[] {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const [year, month, day] = getTodayInIndia().split("-").map(Number);
 
   return HOUSE_NAMES.map((name, houseIndex) => ({
     id: `gh-${houseIndex + 1}`,
@@ -43,8 +43,7 @@ function makeSeed(): GuestHouse[] {
       "Ernakulam",
     ][houseIndex % 5],
     nights: Array.from({ length: 7 }, (_, dayIndex) => {
-      const date = new Date(today);
-      date.setDate(today.getDate() + dayIndex);
+      const date = new Date(Date.UTC(year, month - 1, day + dayIndex));
       return {
         date: dateKey(date),
         rooms: ROOM_TYPES.map((room, roomIndex) => {
@@ -129,7 +128,7 @@ export async function createBooking({
       "Selected room is no longer available. Refresh and try again.",
     );
   }
-  if (new Date(`${date}T${room.checkInTime}:00`) <= new Date()) {
+  if (isCheckInPassed(date, room.checkInTime)) {
     throw new Error("Check-in time for this night has already passed.");
   }
   if (rooms > room.remaining) {

@@ -15,6 +15,13 @@ import type {
   RoomType,
 } from "./types";
 import { getBookingErrors } from "./utils/bookingValidation";
+import {
+  getBookingErrorMessage,
+  getSavedLanguage,
+  languageStorageKey,
+  translate,
+  type Language,
+} from "./utils/i18n";
 
 const initialForm: BookingFormValues = { name: "", phone: "", rooms: "1" };
 
@@ -58,6 +65,7 @@ function writeSelectionToUrl(selection: Selection, replace = false) {
 }
 
 export default function App() {
+  const [language, setLanguage] = useState<Language>(getSavedLanguage);
   const [houses, setHouses] = useState<GuestHouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -93,6 +101,15 @@ export default function App() {
   useEffect(() => {
     void loadHouses();
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  function changeLanguage(nextLanguage: Language) {
+    setLanguage(nextLanguage);
+    window.localStorage.setItem(languageStorageKey, nextLanguage);
+  }
 
   useEffect(() => {
     function handlePopState() {
@@ -202,11 +219,14 @@ export default function App() {
     event.preventDefault();
     setNotice("");
     setBookingError("");
-    const errors = getBookingErrors({
-      ...form,
-      selectedRoom,
-      selectedDate: date,
-    });
+    const errors = getBookingErrors(
+      {
+        ...form,
+        selectedRoom,
+        selectedDate: date,
+      },
+      language,
+    );
     setFormErrors(errors);
     if (Object.keys(errors).length) return;
 
@@ -221,16 +241,19 @@ export default function App() {
         rooms: Number(form.rooms),
       });
       setNotice(
-        `Booking confirmed! Reference ${result.bookingId}. ${result.rooms} ${result.roomType} room(s) reserved for ${result.name}.`,
+        translate(language, "bookingSuccess", {
+          reference: result.bookingId,
+          rooms: result.rooms,
+          roomType: result.roomType,
+          name: result.name,
+        }),
       );
       setHouses(await getGuestHouses());
       setForm({ ...initialForm });
       setRoomTypeId("");
       setFormErrors({});
     } catch (error) {
-      setBookingError(
-        error instanceof Error ? error.message : "Booking failed. Please retry.",
-      );
+      setBookingError(getBookingErrorMessage(error, language));
     } finally {
       setSubmitting(false);
     }
@@ -243,13 +266,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-stone-50">
-      <AppHeader />
+      <AppHeader language={language} onLanguageChange={changeLanguage} />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="mb-7">
-          <h2 className="text-2xl font-bold text-slate-900">Find your stay</h2>
+          <h2 className="text-2xl font-bold text-slate-900">
+            {translate(language, "findStay")}
+          </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Choose a guest house and night to view live mock availability and
-            reserve rooms.
+            {translate(language, "findStayDescription")}
           </p>
         </div>
         {loading ? (
@@ -259,7 +283,7 @@ export default function App() {
           >
             <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-green-100 border-t-green-700" />
             <p className="font-medium">
-              Loading guest houses and room availability…
+              {translate(language, "loadingGuestHouses")}
             </p>
           </div>
         ) : loadError ? (
@@ -267,18 +291,24 @@ export default function App() {
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"
           >
-            <p className="font-semibold">We couldn't load guest houses</p>
-            <p className="mt-1 text-sm">{loadError}</p>
+            <p className="font-semibold">
+              {translate(language, "loadErrorTitle")}
+            </p>
+            <p className="mt-1 text-sm">
+              {language === "en"
+                ? loadError
+                : translate(language, "loadError")}
+            </p>
             <button
               onClick={() => void loadHouses()}
               className="mt-3 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white"
             >
-              Try again
+              {translate(language, "retry")}
             </button>
           </div>
         ) : houses.length === 0 ? (
           <div className="rounded-xl border border-stone-200 bg-white p-8 text-center">
-            No guest houses are available at the moment.
+            {translate(language, "noGuestHouses")}
           </div>
         ) : (
           <>
@@ -286,6 +316,7 @@ export default function App() {
               houses={houses}
               houseId={houseId}
               date={date}
+              language={language}
               onHouseChange={selectHouse}
               onDateChange={(nextDate) =>
                 updateSelection({ houseId, date: nextDate })
@@ -294,6 +325,7 @@ export default function App() {
             <RoomAvailability
               houseName={selectedHouse?.name ?? ""}
               date={date}
+              language={language}
               rooms={roomSummary}
               loading={
                 !currentAvailability ||
@@ -301,7 +333,7 @@ export default function App() {
               }
               error={
                 currentAvailability?.status === "error"
-                  ? currentAvailability.error ?? ""
+                  ? translate(language, "roomAvailabilityError")
                   : ""
               }
               selectedRoomId={roomTypeId}
@@ -313,6 +345,7 @@ export default function App() {
             />
             <BookingForm
               date={date}
+              language={language}
               selectedRoom={selectedRoom}
               values={form}
               errors={formErrors}
@@ -325,8 +358,7 @@ export default function App() {
           </>
         )}
         <p className="mt-8 text-center text-xs text-slate-400">
-          Demo application · Availability and bookings are stored in mock
-          in-memory data.
+          {translate(language, "demoFooter")}
         </p>
       </main>
     </div>

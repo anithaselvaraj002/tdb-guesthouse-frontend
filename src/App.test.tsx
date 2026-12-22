@@ -8,8 +8,14 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getGuestHouses, getRoomAvailability } from "./api/mockApi";
+import {
+  createBooking,
+  getGuestHouses,
+  getRoomAvailability,
+} from "./api/mockApi";
 import App from "./App";
+import { formatDate } from "./utils/date";
+import { languageStorageKey } from "./utils/i18n";
 import type { GuestHouse, RoomType } from "./types";
 
 vi.mock("./api/mockApi", () => ({
@@ -59,9 +65,16 @@ const houses: GuestHouse[] = [
 describe("guest house selection", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
+    window.localStorage.removeItem(languageStorageKey);
     vi.clearAllMocks();
     vi.mocked(getGuestHouses).mockResolvedValue(houses);
     vi.mocked(getRoomAvailability).mockResolvedValue([room("Available room")]);
+    vi.mocked(createBooking).mockResolvedValue({
+      bookingId: "TDB-1234567",
+      name: "Devotee Name",
+      rooms: 1,
+      roomType: "Available room",
+    });
   });
 
   it("restores a guest house and night from a shared URL", async () => {
@@ -79,6 +92,70 @@ describe("guest house selection", () => {
     });
     expect(await screen.findByText("Available room")).toBeInTheDocument();
     expect(getRoomAvailability).toHaveBeenCalledWith("gh-2", secondNight);
+  });
+
+  it("switches the interface and dates to Malayalam and remembers the choice", async () => {
+    const user = userEvent.setup();
+    const firstRender = render(<App />);
+    await screen.findByLabelText("Guest house");
+    await user.selectOptions(screen.getByLabelText("Language"), "ml");
+
+    expect(screen.getByLabelText("ഭാഷ")).toHaveValue("ml");
+    expect(
+      screen.getByRole("heading", { name: "താമസം കണ്ടെത്തുക" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("അതിഥി മന്ദിരം")).toHaveValue("gh-1");
+    expect(
+      screen.getByLabelText("രാത്രി തിരഞ്ഞെടുക്കുക"),
+    ).toHaveValue(firstNight);
+    expect(
+      screen.getByRole("button", { name: "മുറികൾ ബുക്ക് ചെയ്യുക" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: formatDate(firstNight, "ml") }),
+    ).toBeInTheDocument();
+    expect(window.localStorage.getItem(languageStorageKey)).toBe("ml");
+    expect(document.documentElement.lang).toBe("ml");
+
+    firstRender.unmount();
+    render(<App />);
+    await screen.findByLabelText("ഭാഷ");
+    expect(screen.getByLabelText("അതിഥി മന്ദിരം")).toBeInTheDocument();
+  });
+
+  it("completes a booking by keyboard and focuses the announced result", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: /Available room/ });
+
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Language"));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Guest house"));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Select night"));
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Available room/ }),
+    );
+    await user.keyboard("{Enter}");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Devotee name"));
+    await user.keyboard("Devotee Name");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Phone number"));
+    await user.keyboard("9876543210");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("spinbutton"));
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Book rooms" }),
+    );
+    await user.keyboard("{Enter}");
+
+    const confirmation = await screen.findByText(/Booking confirmed!/);
+    expect(confirmation).toHaveAttribute("role", "status");
+    expect(document.activeElement).toBe(confirmation);
   });
 
   it("follows browser back to the previous night selection", async () => {
