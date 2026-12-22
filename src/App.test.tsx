@@ -167,7 +167,9 @@ describe("guest house selection", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Devotee name"));
     await user.keyboard("Devotee Name");
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByLabelText("Phone number"));
+    expect(document.activeElement).toBe(
+      screen.getAllByLabelText("Phone number")[0],
+    );
     await user.keyboard("9876543210");
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("spinbutton"));
@@ -190,7 +192,7 @@ describe("guest house selection", () => {
     );
 
     const nameInput = screen.getByLabelText("Devotee name");
-    const phoneInput = screen.getByLabelText("Phone number");
+    const phoneInput = screen.getAllByLabelText("Phone number")[0];
     const roomsInput = screen.getByRole("spinbutton");
     expect(nameInput).toBeRequired();
     expect(phoneInput).toBeRequired();
@@ -226,7 +228,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
     await user.click(screen.getByRole("button", { name: "Book rooms" }));
 
     await user.selectOptions(screen.getByLabelText("Language"), "ml");
@@ -321,7 +326,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
 
     const form = screen.getByLabelText("Devotee name").closest("form");
     if (!form) throw new Error("Booking form was not found.");
@@ -358,7 +366,7 @@ describe("guest house selection", () => {
         await screen.findByRole("button", { name: /Available room/ }),
       );
     const nameInput = screen.getByLabelText("Devotee name");
-    const phoneInput = screen.getByLabelText("Phone number");
+    const phoneInput = screen.getAllByLabelText("Phone number")[0];
     const roomsInput = screen.getByRole("spinbutton");
     await user.type(nameInput, "Devotee Name");
     await user.type(phoneInput, "9876543210");
@@ -399,7 +407,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
 
     await user.click(screen.getByRole("button", { name: "Book rooms" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
