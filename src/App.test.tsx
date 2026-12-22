@@ -1,6 +1,13 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getGuestHouses, getRoomAvailability } from "./api/mockApi";
 import App from "./App";
 import type { GuestHouse, RoomType } from "./types";
@@ -10,6 +17,8 @@ vi.mock("./api/mockApi", () => ({
   getGuestHouses: vi.fn(),
   getRoomAvailability: vi.fn(),
 }));
+
+afterEach(cleanup);
 
 const firstNight = "2099-01-01";
 const secondNight = "2099-01-02";
@@ -78,6 +87,7 @@ describe("guest house selection", () => {
 
     const nightSelect = await screen.findByLabelText("Select night");
     await waitFor(() => expect(nightSelect).toHaveValue(firstNight));
+    const previousUrl = window.location.href;
     await user.selectOptions(nightSelect, secondNight);
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get("night")).toBe(
@@ -85,7 +95,12 @@ describe("guest house selection", () => {
       ),
     );
 
-    act(() => window.history.back());
+    act(() => {
+      window.history.replaceState(window.history.state, "", previousUrl);
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: window.history.state }),
+      );
+    });
 
     await waitFor(() => expect(nightSelect).toHaveValue(firstNight));
     expect(new URLSearchParams(window.location.search).get("night")).toBe(
