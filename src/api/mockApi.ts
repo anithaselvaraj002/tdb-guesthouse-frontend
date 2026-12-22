@@ -94,6 +94,23 @@ export async function getGuestHouses(): Promise<GuestHouse[]> {
   }));
 }
 
+export async function getRoomAvailability(
+  houseId: string,
+  date: string,
+): Promise<RoomType[]> {
+  await wait(350);
+  maybeFail();
+  const night = houses
+    .find((house) => house.id === houseId)
+    ?.nights.find((item) => item.date === date);
+
+  if (!night) {
+    throw new Error("Room availability could not be found for this selection.");
+  }
+
+  return night.rooms.map((room) => ({ ...room }));
+}
+
 export async function createBooking({
   houseId,
   date,
