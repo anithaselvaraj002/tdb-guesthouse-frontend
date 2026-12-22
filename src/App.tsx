@@ -25,6 +25,17 @@ import {
 
 const initialForm: BookingFormValues = { name: "", phone: "", rooms: "1" };
 
+function createIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+
+  return `booking-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 interface Selection {
   houseId: string;
   date: string;
@@ -81,6 +92,11 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
   const [bookingError, setBookingError] = useState("");
+  const submittingRef = useRef(false);
+  const bookingAttemptRef = useRef<{
+    fingerprint: string;
+    idempotencyKey: string;
+  } | null>(null);
 
   async function loadHouses() {
     setLoading(true);
@@ -222,6 +238,8 @@ export default function App() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
+
     setNotice("");
     setBookingError("");
     const errors = getBookingErrors(
@@ -235,16 +253,39 @@ export default function App() {
     setFormErrors(errors);
     if (Object.keys(errors).length) return;
 
+    const bookingDetails = {
+      houseId,
+      date,
+      roomTypeId,
+      name: form.name,
+      phone: form.phone,
+      rooms: Number(form.rooms),
+    };
+    const fingerprint = JSON.stringify([
+      bookingDetails.houseId,
+      bookingDetails.date,
+      bookingDetails.roomTypeId,
+      bookingDetails.name,
+      bookingDetails.phone,
+      bookingDetails.rooms,
+    ]);
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await createBooking({
-        houseId,
-        date,
-        roomTypeId,
-        name: form.name,
-        phone: form.phone,
-        rooms: Number(form.rooms),
-      });
+      let bookingAttempt = bookingAttemptRef.current;
+      if (bookingAttempt?.fingerprint !== fingerprint) {
+        bookingAttempt = {
+          fingerprint,
+          idempotencyKey: createIdempotencyKey(),
+        };
+        bookingAttemptRef.current = bookingAttempt;
+      }
+
+      const result = await createBooking(
+        bookingDetails,
+        bookingAttempt.idempotencyKey,
+      );
       setNotice(
         translate(languageRef.current, "bookingSuccess", {
           reference: result.bookingId,
@@ -257,9 +298,11 @@ export default function App() {
       setForm({ ...initialForm });
       setRoomTypeId("");
       setFormErrors({});
+      bookingAttemptRef.current = null;
     } catch (error) {
       setBookingError(getBookingErrorMessage(error, languageRef.current));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }

@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -16,7 +17,11 @@ import {
 import App from "./App";
 import { formatDate } from "./utils/date";
 import { languageStorageKey } from "./utils/i18n";
-import type { GuestHouse, RoomType } from "./types";
+import type {
+  BookingConfirmation,
+  GuestHouse,
+  RoomType,
+} from "./types";
 
 vi.mock("./api/mockApi", () => ({
   createBooking: vi.fn(),
@@ -24,7 +29,10 @@ vi.mock("./api/mockApi", () => ({
   getRoomAvailability: vi.fn(),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const firstNight = "2099-01-01";
 const secondNight = "2099-01-02";
@@ -280,5 +288,113 @@ describe("guest house selection", () => {
     await act(async () => resolveEarlier([room("Stale rooms")]));
     expect(screen.queryByText("Stale rooms")).not.toBeInTheDocument();
     expect(screen.getByText("Current rooms")).toBeInTheDocument();
+  });
+
+  it("submits only once when the form is submitted twice while the request is pending", async () => {
+    const user = userEvent.setup();
+    let resolveBooking!: (confirmation: BookingConfirmation) => void;
+    vi.mocked(createBooking).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBooking = resolve;
+        }),
+    );
+
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: /Available room/ }),
+    );
+    await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
+    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+
+    const form = screen.getByLabelText("Devotee name").closest("form");
+    if (!form) throw new Error("Booking form was not found.");
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      resolveBooking({
+        bookingId: "TDB-1234567",
+        name: "Devotee Name",
+        rooms: 1,
+        roomType: "Available room",
+      }),
+    );
+    expect(await screen.findByText(/Booking confirmed!/)).toBeInTheDocument();
+  });
+
+  it("keeps form values after failure and retries with the same idempotency key", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createBooking)
+      .mockRejectedValueOnce(new Error("Temporary booking failure."))
+      .mockResolvedValueOnce({
+        bookingId: "TDB-7654321",
+        name: "Devotee Name",
+        rooms: 2,
+        roomType: "Available room",
+      });
+
+    render(<App />);
+      await user.click(
+        await screen.findByRole("button", { name: /Available room/ }),
+      );
+    const nameInput = screen.getByLabelText("Devotee name");
+    const phoneInput = screen.getByLabelText("Phone number");
+    const roomsInput = screen.getByRole("spinbutton");
+    await user.type(nameInput, "Devotee Name");
+    await user.type(phoneInput, "9876543210");
+      await user.clear(roomsInput);
+      await user.type(roomsInput, "2");
+
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Temporary booking failure.",
+    );
+    expect(nameInput).toHaveValue("Devotee Name");
+    expect(phoneInput).toHaveValue("9876543210");
+    expect(roomsInput).toHaveValue(2);
+
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByText(/Booking confirmed!/)).toBeInTheDocument();
+
+    const calls = vi.mocked(createBooking).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(calls[1][1]).toBe(calls[0][1]);
+  });
+
+  it("uses a fallback idempotency key when crypto.randomUUID is unavailable", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("crypto", {});
+    vi.mocked(createBooking)
+      .mockRejectedValueOnce(new Error("Temporary booking failure."))
+      .mockResolvedValueOnce({
+        bookingId: "TDB-7654321",
+        name: "Devotee Name",
+        rooms: 1,
+        roomType: "Available room",
+      });
+
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: /Available room/ }),
+    );
+    await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
+    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Temporary booking failure.",
+    );
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByText(/Booking confirmed!/)).toBeInTheDocument();
+
+    const calls = vi.mocked(createBooking).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]).toMatch(/^booking-/);
+    expect(calls[1][1]).toBe(calls[0][1]);
   });
 });
