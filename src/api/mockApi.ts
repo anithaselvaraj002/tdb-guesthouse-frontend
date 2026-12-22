@@ -1,0 +1,143 @@
+import type {
+  BookingConfirmation,
+  BookingDetails,
+  GuestHouse,
+  RoomType,
+} from "../types";
+
+const HOUSE_NAMES = [
+  "Sree Padmanabha Guest House",
+  "Sabarimala Pilgrim Centre",
+  "Guruvayur Devaswom Guest House",
+  "Vaikom Temple Guest House",
+  "Ettumanoor Pilgrim Rest House",
+  "Chottanikkara Guest House",
+  "Ambalappuzha Guest House",
+  "Koodalmanikyam Pilgrim Home",
+  "Attukal Devotee Nivas",
+  "Suchindram Guest House",
+];
+
+const ROOM_TYPES: Omit<RoomType, "remaining" | "checkInTime">[] = [
+  { id: "standard", name: "Standard Room", capacity: 2, total: 8, rate: 650 },
+  { id: "deluxe", name: "Deluxe Room", capacity: 3, total: 5, rate: 1100 },
+  { id: "family", name: "Family Room", capacity: 4, total: 3, rate: 1600 },
+];
+
+function dateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function makeSeed(): GuestHouse[] {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  return HOUSE_NAMES.map((name, houseIndex) => ({
+    id: `gh-${houseIndex + 1}`,
+    name,
+    location: [
+      "Thiruvananthapuram",
+      "Pathanamthitta",
+      "Thrissur",
+      "Kottayam",
+      "Ernakulam",
+    ][houseIndex % 5],
+    nights: Array.from({ length: 7 }, (_, dayIndex) => {
+      const date = new Date(today);
+      date.setDate(today.getDate() + dayIndex);
+      return {
+        date: dateKey(date),
+        rooms: ROOM_TYPES.map((room, roomIndex) => {
+          const fullyBooked =
+            (houseIndex + dayIndex + roomIndex) % 6 === 0;
+          const remaining = fullyBooked
+            ? 0
+            : Math.max(
+                0,
+                room.total - ((houseIndex * 2 + dayIndex + roomIndex) % 4),
+              );
+          const checkInTime =
+            dayIndex === 0 && roomIndex === 1
+              ? "00:01"
+              : (houseIndex + dayIndex + roomIndex) % 5 === 0
+                ? "10:00"
+                : "14:00";
+
+          return { ...room, remaining, checkInTime };
+        }),
+      };
+    }),
+  }));
+}
+
+let houses = makeSeed();
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function maybeFail(): void {
+  if (new URLSearchParams(window.location.search).get("simulateError") === "1") {
+    throw new Error("The mock service is unavailable. Please try again.");
+  }
+}
+
+export async function getGuestHouses(): Promise<GuestHouse[]> {
+  await wait(350);
+  maybeFail();
+  return houses.map((house) => ({
+    ...house,
+    nights: house.nights.map((night) => ({
+      ...night,
+      rooms: night.rooms.map((room) => ({ ...room })),
+    })),
+  }));
+}
+
+export async function createBooking({
+  houseId,
+  date,
+  roomTypeId,
+  name,
+  phone,
+  rooms,
+}: BookingDetails): Promise<BookingConfirmation> {
+  await wait(300);
+  maybeFail();
+  const house = houses.find((item) => item.id === houseId);
+  const night = house?.nights.find((item) => item.date === date);
+  const room = night?.rooms.find((item) => item.id === roomTypeId);
+  if (!room) {
+    throw new Error(
+      "Selected room is no longer available. Refresh and try again.",
+    );
+  }
+  if (new Date(`${date}T${room.checkInTime}:00`) <= new Date()) {
+    throw new Error("Check-in time for this night has already passed.");
+  }
+  if (rooms > room.remaining) {
+    throw new Error(
+      `Only ${room.remaining} room(s) remain. Please change the quantity.`,
+    );
+  }
+  if (
+    !name.trim() ||
+    !/^[6-9]\d{9}$/.test(phone) ||
+    !Number.isInteger(rooms) ||
+    rooms < 1
+  ) {
+    throw new Error("Please provide valid booking details.");
+  }
+
+  room.remaining -= rooms;
+  return {
+    bookingId: `TDB-${Date.now().toString().slice(-7)}`,
+    name: name.trim(),
+    rooms,
+    roomType: room.name,
+  };
+}
+
+export function resetMockData(): void {
+  houses = makeSeed();
+}
