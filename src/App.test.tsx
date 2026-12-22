@@ -158,6 +158,68 @@ describe("guest house selection", () => {
     expect(document.activeElement).toBe(confirmation);
   });
 
+  it("marks required fields and focuses the first invalid field", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: /Available room/ }),
+    );
+
+    const nameInput = screen.getByLabelText("Devotee name");
+    const phoneInput = screen.getByLabelText("Phone number");
+    const roomsInput = screen.getByRole("spinbutton");
+    expect(nameInput).toBeRequired();
+    expect(phoneInput).toBeRequired();
+    expect(roomsInput).toBeRequired();
+
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    await waitFor(() => expect(nameInput).toHaveFocus());
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+
+    await user.selectOptions(screen.getByLabelText("Language"), "ml");
+    expect(screen.getByLabelText("ഭക്തന്റെ പേര്")).not.toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("announces booking success in the currently selected language", async () => {
+    const user = userEvent.setup();
+    let resolveBooking!: (confirmation: {
+      bookingId: string;
+      name: string;
+      rooms: number;
+      roomType: string;
+    }) => void;
+    vi.mocked(createBooking).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBooking = resolve;
+        }),
+    );
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: /Available room/ }),
+    );
+    await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
+    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+
+    await user.selectOptions(screen.getByLabelText("Language"), "ml");
+    await act(async () =>
+      resolveBooking({
+        bookingId: "TDB-1234567",
+        name: "Devotee Name",
+        rooms: 1,
+        roomType: "Available room",
+      }),
+    );
+
+    expect(
+      await screen.findByText(/ബുക്കിംഗ് സ്ഥിരീകരിച്ചു!/),
+    ).toBeInTheDocument();
+  });
+
   it("follows browser back to the previous night selection", async () => {
     const user = userEvent.setup();
     render(<App />);

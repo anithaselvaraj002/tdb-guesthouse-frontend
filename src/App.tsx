@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   createBooking,
   getGuestHouses,
@@ -66,6 +66,7 @@ function writeSelectionToUrl(selection: Selection, replace = false) {
 
 export default function App() {
   const [language, setLanguage] = useState<Language>(getSavedLanguage);
+  const languageRef = useRef(language);
   const [houses, setHouses] = useState<GuestHouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -107,8 +108,12 @@ export default function App() {
   }, [language]);
 
   function changeLanguage(nextLanguage: Language) {
+    languageRef.current = nextLanguage;
     setLanguage(nextLanguage);
     window.localStorage.setItem(languageStorageKey, nextLanguage);
+    setFormErrors({});
+    setNotice("");
+    setBookingError("");
   }
 
   useEffect(() => {
@@ -241,7 +246,7 @@ export default function App() {
         rooms: Number(form.rooms),
       });
       setNotice(
-        translate(language, "bookingSuccess", {
+        translate(languageRef.current, "bookingSuccess", {
           reference: result.bookingId,
           rooms: result.rooms,
           roomType: result.roomType,
@@ -253,7 +258,7 @@ export default function App() {
       setRoomTypeId("");
       setFormErrors({});
     } catch (error) {
-      setBookingError(getBookingErrorMessage(error, language));
+      setBookingError(getBookingErrorMessage(error, languageRef.current));
     } finally {
       setSubmitting(false);
     }

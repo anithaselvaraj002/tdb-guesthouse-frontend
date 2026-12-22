@@ -33,6 +33,10 @@ export default function BookingForm({
   onSubmit,
 }: BookingFormProps) {
   const noticeRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const roomsInputRef = useRef<HTMLInputElement>(null);
+  const roomErrorRef = useRef<HTMLParagraphElement>(null);
   const cannotBook =
     !selectedRoom ||
     selectedRoom.remaining < 1 ||
@@ -41,6 +45,13 @@ export default function BookingForm({
   useEffect(() => {
     if (notice) noticeRef.current?.focus();
   }, [notice]);
+
+  useEffect(() => {
+    if (errors.name) nameInputRef.current?.focus();
+    else if (errors.phone) phoneInputRef.current?.focus();
+    else if (errors.rooms) roomsInputRef.current?.focus();
+    else if (errors.room) roomErrorRef.current?.focus();
+  }, [errors]);
 
   return (
     <section className="mt-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
@@ -81,6 +92,8 @@ export default function BookingForm({
           {translate(language, "devoteeName")}
           <input
             id="devotee-name"
+            ref={nameInputRef}
+            required
             value={values.name}
             onChange={(event) => onChange("name", event.target.value)}
             autoComplete="name"
@@ -103,6 +116,8 @@ export default function BookingForm({
           {translate(language, "phoneNumber")}
           <input
             id="devotee-phone"
+            ref={phoneInputRef}
+            required
             value={values.phone}
             onChange={(event) =>
               onChange("phone", event.target.value.replace(/\D/g, "").slice(0, 10))
@@ -128,7 +143,9 @@ export default function BookingForm({
           {translate(language, "numberOfRooms")}
           <input
             id="room-quantity"
+            ref={roomsInputRef}
             type="number"
+            required
             min="1"
             max={selectedRoom?.remaining || 1}
             value={values.rooms}
@@ -167,7 +184,12 @@ export default function BookingForm({
           </button>
         </div>
         {errors.room && (
-          <p role="alert" className="text-sm text-red-700 sm:col-span-2">
+          <p
+            ref={roomErrorRef}
+            role="alert"
+            tabIndex={-1}
+            className="text-sm text-red-700 sm:col-span-2"
+          >
             {errors.room}
           </p>
         )}
