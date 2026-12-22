@@ -36,6 +36,21 @@ export interface BookingConfirmation {
   roomType: string;
 }
 
+export type BookingStatus = "confirmed" | "cancelled";
+
+export interface BookingRecord {
+  bookingId: string;
+  houseId: string;
+  houseName: string;
+  date: string;
+  roomTypeId: string;
+  roomTypeName: string;
+  checkInTime: string;
+  phone: string;
+  rooms: number;
+  status: BookingStatus;
+}
+
 export interface BookingFormValues {
   name: string;
   phone: string;

@@ -7,6 +7,7 @@ import {
 import AppHeader from "./components/AppHeader";
 import BookingForm from "./components/BookingForm";
 import GuestHouseFilters from "./components/GuestHouseFilters";
+import MyBookings from "./components/MyBookings";
 import RoomAvailability from "./components/RoomAvailability";
 import type {
   BookingErrors,
@@ -405,6 +406,7 @@ export default function App() {
             />
           </>
         )}
+        <MyBookings />
         <p className="mt-8 text-center text-xs text-slate-400">
           {translate(language, "demoFooter")}
         </p>
