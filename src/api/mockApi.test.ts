@@ -23,7 +23,18 @@ describe("mock booking API", () => {
 
     expect(room?.remaining).toBe(8);
     const confirmation = await createBooking(details, "duplicate-test-key");
-    const duplicate = await createBooking(details, "duplicate-test-key");
+    const reorderedDetails = {
+      rooms: details.rooms,
+      phone: details.phone,
+      name: details.name,
+      roomTypeId: details.roomTypeId,
+      date: details.date,
+      houseId: details.houseId,
+    };
+    const duplicate = await createBooking(
+      reorderedDetails,
+      "duplicate-test-key",
+    );
 
     const refreshedHouses = await getGuestHouses();
     const refreshedRoom = refreshedHouses[0].nights[4].rooms.find(

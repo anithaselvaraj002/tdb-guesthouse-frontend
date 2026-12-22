@@ -25,6 +25,17 @@ import {
 
 const initialForm: BookingFormValues = { name: "", phone: "", rooms: "1" };
 
+function createIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+
+  return `booking-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 interface Selection {
   houseId: string;
   date: string;
@@ -250,19 +261,27 @@ export default function App() {
       phone: form.phone,
       rooms: Number(form.rooms),
     };
-    const fingerprint = JSON.stringify(bookingDetails);
-    let bookingAttempt = bookingAttemptRef.current;
-    if (bookingAttempt?.fingerprint !== fingerprint) {
-      bookingAttempt = {
-        fingerprint,
-        idempotencyKey: crypto.randomUUID(),
-      };
-      bookingAttemptRef.current = bookingAttempt;
-    }
+    const fingerprint = JSON.stringify([
+      bookingDetails.houseId,
+      bookingDetails.date,
+      bookingDetails.roomTypeId,
+      bookingDetails.name,
+      bookingDetails.phone,
+      bookingDetails.rooms,
+    ]);
 
     submittingRef.current = true;
     setSubmitting(true);
     try {
+      let bookingAttempt = bookingAttemptRef.current;
+      if (bookingAttempt?.fingerprint !== fingerprint) {
+        bookingAttempt = {
+          fingerprint,
+          idempotencyKey: createIdempotencyKey(),
+        };
+        bookingAttemptRef.current = bookingAttempt;
+      }
+
       const result = await createBooking(
         bookingDetails,
         bookingAttempt.idempotencyKey,

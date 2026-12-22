@@ -29,7 +29,10 @@ vi.mock("./api/mockApi", () => ({
   getRoomAvailability: vi.fn(),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const firstNight = "2099-01-01";
 const secondNight = "2099-01-02";
@@ -360,6 +363,38 @@ describe("guest house selection", () => {
     const calls = vi.mocked(createBooking).mock.calls;
     expect(calls).toHaveLength(2);
     expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(calls[1][1]).toBe(calls[0][1]);
+  });
+
+  it("uses a fallback idempotency key when crypto.randomUUID is unavailable", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("crypto", {});
+    vi.mocked(createBooking)
+      .mockRejectedValueOnce(new Error("Temporary booking failure."))
+      .mockResolvedValueOnce({
+        bookingId: "TDB-7654321",
+        name: "Devotee Name",
+        rooms: 1,
+        roomType: "Available room",
+      });
+
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: /Available room/ }),
+    );
+    await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
+    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Temporary booking failure.",
+    );
+    await user.click(screen.getByRole("button", { name: "Book rooms" }));
+    expect(await screen.findByText(/Booking confirmed!/)).toBeInTheDocument();
+
+    const calls = vi.mocked(createBooking).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]).toMatch(/^booking-/);
     expect(calls[1][1]).toBe(calls[0][1]);
   });
 });

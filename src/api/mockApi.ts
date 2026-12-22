@@ -128,7 +128,14 @@ export async function createBooking(
   if (!key) {
     throw new Error("An idempotency key is required to create a booking.");
   }
-  const fingerprint = JSON.stringify(details);
+  const fingerprint = JSON.stringify([
+    details.houseId,
+    details.date,
+    details.roomTypeId,
+    details.name,
+    details.phone,
+    details.rooms,
+  ]);
   const previous = bookingsByIdempotencyKey.get(key);
   if (previous) {
     if (previous.fingerprint !== fingerprint) {
