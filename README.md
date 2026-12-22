@@ -2,7 +2,7 @@
 
 A React 18 + Vite demo for browsing guest houses, checking room availability for the next seven nights, and making a validated room booking. Styled with Tailwind CSS.
 
-The application and mock API are written in TypeScript. The screen is composed from focused components for the header, house/night selectors, room availability, and booking form; the booking flow uses local React state.
+The application and mock API are written in TypeScript. The screen is composed from focused components for the header, house/night selectors, room availability, and booking form. The selected guest house and night are stored in the URL so links can be shared and browser history restores previous selections.
 
 ## Requirements
 - Node.js 18+
@@ -23,9 +23,14 @@ npm run build
 ```
 
 ## Mock API
-`src/api/mockApi.ts` simulates asynchronous API calls and maintains in-memory room inventory. It seeds 10 guest houses, each with three room types for the next seven nights. The data intentionally includes fully booked room types and past check-in times. A successful booking decrements the remaining inventory and the UI refreshes from the mock API.
+`src/api/mockApi.ts` simulates asynchronous API calls and maintains in-memory room inventory. It seeds 10 guest houses, each with three room types for the next seven nights. The data intentionally includes fully booked room types and past check-in times. A successful booking decrements the remaining inventory and the UI refreshes from the mock API. Shareable links include `houseId` and `night` query parameters for the selected guest house and night.
 
 To see the API failure state, open the app with `?simulateError=1` (for example `http://localhost:5173/?simulateError=1`). Remove the query parameter and retry to restore normal mock responses. The mock data resets when the page is refreshed.
+
+## Accessibility and language
+Use the language selector in the header to switch between English and Malayalam. The preference is saved in browser storage, dates and check-in times use the selected locale with the `Asia/Kolkata` time zone, and the page language is updated for assistive technology. The booking controls can be operated with the keyboard; booking success is announced and receives focus, while errors are announced as alerts.
+
+Keyboard walkthrough: press `Tab` to reach the language, guest-house, and night selectors; use the arrow keys to choose options. Continue with `Tab` to a room card and press `Enter` to select it. Tab through the labeled name, phone, and room-quantity fields, then press `Enter` on **Book rooms**. The success message is announced and receives focus; booking errors are announced immediately.
 
 ## Booking rules
 - Name is required.
@@ -41,7 +46,7 @@ npm test
 npm run build
 ```
 
-The automated tests cover booking validation and the inventory decrement from 8 to 6 after reserving two rooms.
+The automated tests cover booking validation, keyboard-only booking, localized language persistence and dates, inventory updates, URL-restored selections, browser history, and stale availability responses.
 
 ## Notes
 This is a frontend demonstration only. The mock API is in-memory and is not suitable for production or concurrent real-world bookings. A production implementation should use a server-side transactional inventory check, persistent storage, authentication, and appropriate personal-data protections.

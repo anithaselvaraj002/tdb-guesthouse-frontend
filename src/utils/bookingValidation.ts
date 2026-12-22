@@ -1,4 +1,6 @@
 import type { BookingErrors, RoomType } from "../types";
+import { isCheckInPassed } from "./date";
+import { translate, type Language } from "./i18n";
 
 interface BookingValidationInput {
   name: string;
@@ -9,34 +11,39 @@ interface BookingValidationInput {
   now?: Date;
 }
 
-export function getBookingErrors({
-  name,
-  phone,
-  rooms,
-  selectedRoom,
-  selectedDate,
-  now = new Date(),
-}: BookingValidationInput): BookingErrors {
+export function getBookingErrors(
+  {
+    name,
+    phone,
+    rooms,
+    selectedRoom,
+    selectedDate,
+    now = new Date(),
+  }: BookingValidationInput,
+  language: Language = "en",
+): BookingErrors {
   const errors: BookingErrors = {};
-  if (!name?.trim()) errors.name = "Please enter the devotee name.";
+  if (!name?.trim()) errors.name = translate(language, "enterName");
   if (!/^[6-9]\d{9}$/.test(phone || "")) {
-    errors.phone = "Enter a valid 10-digit Indian mobile number.";
+    errors.phone = translate(language, "validPhone");
   }
   const quantity = Number(rooms);
   if (!Number.isInteger(quantity) || quantity < 1) {
-    errors.rooms = "Book at least 1 room.";
+    errors.rooms = translate(language, "atLeastOneRoom");
   } else if (selectedRoom && quantity > selectedRoom.remaining) {
-    errors.rooms = `Only ${selectedRoom.remaining} room(s) are available.`;
+    errors.rooms = translate(language, "onlyRooms", {
+      count: selectedRoom.remaining,
+    });
   }
   if (!selectedRoom) {
-    errors.room = "Please select an available room type.";
+    errors.room = translate(language, "selectRoomError");
   } else if (selectedRoom.remaining < 1) {
-    errors.room = "This room type is fully booked.";
+    errors.room = translate(language, "fullyBookedError");
   } else if (
     selectedDate &&
-    new Date(`${selectedDate}T${selectedRoom.checkInTime}:00`) <= now
+    isCheckInPassed(selectedDate, selectedRoom.checkInTime, now)
   ) {
-    errors.room = "The check-in time for this night has passed.";
+    errors.room = translate(language, "checkInPassedError");
   }
   return errors;
 }

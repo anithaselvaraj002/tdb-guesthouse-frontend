@@ -1,5 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { createBooking, getGuestHouses } from "./api/mockApi";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  createBooking,
+  getGuestHouses,
+  getRoomAvailability,
+} from "./api/mockApi";
 import AppHeader from "./components/AppHeader";
 import BookingForm from "./components/BookingForm";
 import GuestHouseFilters from "./components/GuestHouseFilters";
@@ -8,18 +12,69 @@ import type {
   BookingErrors,
   BookingFormValues,
   GuestHouse,
+  RoomType,
 } from "./types";
 import { getBookingErrors } from "./utils/bookingValidation";
-import { isCheckInPassed } from "./utils/date";
+import {
+  getBookingErrorMessage,
+  getSavedLanguage,
+  languageStorageKey,
+  translate,
+  type Language,
+} from "./utils/i18n";
 
 const initialForm: BookingFormValues = { name: "", phone: "", rooms: "1" };
 
+interface Selection {
+  houseId: string;
+  date: string;
+}
+
+interface AvailabilityState extends Selection {
+  status: "loading" | "loaded" | "error";
+  rooms?: RoomType[];
+  error?: string;
+}
+
+function readSelectionFromUrl(): Selection {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    houseId: params.get("houseId") ?? "",
+    date: params.get("night") ?? "",
+  };
+}
+
+function writeSelectionToUrl(selection: Selection, replace = false) {
+  const url = new URL(window.location.href);
+  if (selection.houseId) {
+    url.searchParams.set("houseId", selection.houseId);
+  } else {
+    url.searchParams.delete("houseId");
+  }
+  if (selection.date) {
+    url.searchParams.set("night", selection.date);
+  } else {
+    url.searchParams.delete("night");
+  }
+
+  if (replace) {
+    window.history.replaceState(window.history.state, "", url);
+  } else {
+    window.history.pushState(window.history.state, "", url);
+  }
+}
+
 export default function App() {
+  const [language, setLanguage] = useState<Language>(getSavedLanguage);
+  const languageRef = useRef(language);
   const [houses, setHouses] = useState<GuestHouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [houseId, setHouseId] = useState("");
-  const [date, setDate] = useState("");
+  const [selection, setSelection] = useState<Selection>(readSelectionFromUrl);
+  const { houseId, date } = selection;
+  const [availability, setAvailability] = useState<AvailabilityState | null>(
+    null,
+  );
   const [roomTypeId, setRoomTypeId] = useState("");
   const [form, setForm] = useState<BookingFormValues>(initialForm);
   const [formErrors, setFormErrors] = useState<BookingErrors>({});
@@ -33,7 +88,6 @@ export default function App() {
     try {
       const data = await getGuestHouses();
       setHouses(data);
-      setHouseId((current) => current || data[0]?.id || "");
     } catch (error) {
       setLoadError(
         error instanceof Error
@@ -49,19 +103,93 @@ export default function App() {
     void loadHouses();
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  function changeLanguage(nextLanguage: Language) {
+    languageRef.current = nextLanguage;
+    setLanguage(nextLanguage);
+    window.localStorage.setItem(languageStorageKey, nextLanguage);
+    setFormErrors({});
+    setNotice("");
+    setBookingError("");
+  }
+
+  useEffect(() => {
+    function handlePopState() {
+      setAvailability(null);
+      setSelection(readSelectionFromUrl());
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   const selectedHouse = houses.find((house) => house.id === houseId);
   const selectedNight = selectedHouse?.nights.find(
     (night) => night.date === date,
   );
-  const selectedRoom = selectedNight?.rooms.find(
-    (room) => room.id === roomTypeId,
-  );
+  const currentAvailability =
+    availability?.houseId === houseId && availability.date === date
+      ? availability
+      : null;
+  const selectedRoom =
+    currentAvailability?.status === "loaded"
+      ? currentAvailability.rooms?.find((room) => room.id === roomTypeId)
+      : undefined;
 
   useEffect(() => {
-    if (selectedHouse && !date) {
-      setDate(selectedHouse.nights[0]?.date || "");
+    if (!houses.length) return;
+
+    const house =
+      houses.find((candidate) => candidate.id === houseId) ?? houses[0];
+    const night =
+      house.nights.find((candidate) => candidate.date === date) ??
+      house.nights[0];
+    const normalized = {
+      houseId: house.id,
+      date: night?.date ?? "",
+    };
+
+    if (normalized.houseId !== houseId || normalized.date !== date) {
+      setAvailability(null);
+      setSelection(normalized);
+      writeSelectionToUrl(normalized, true);
     }
-  }, [selectedHouse, date]);
+  }, [houses, houseId, date]);
+
+  useEffect(() => {
+    if (!selectedHouse || !selectedNight) return;
+
+    let active = true;
+    setAvailability({ houseId, date, status: "loading" });
+
+    void getRoomAvailability(houseId, date).then(
+      (rooms) => {
+        if (active) {
+          setAvailability({ houseId, date, status: "loaded", rooms });
+        }
+      },
+      (error: unknown) => {
+        if (active) {
+          setAvailability({
+            houseId,
+            date,
+            status: "error",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Unable to load room availability.",
+          });
+        }
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [houseId, date, houses]);
 
   useEffect(() => {
     setRoomTypeId("");
@@ -69,6 +197,19 @@ export default function App() {
     setNotice("");
     setBookingError("");
   }, [houseId, date]);
+
+  function updateSelection(next: Selection) {
+    if (next.houseId === houseId && next.date === date) return;
+    writeSelectionToUrl(next);
+    setAvailability(null);
+    setSelection(next);
+  }
+
+  function selectHouse(nextHouseId: string) {
+    const house = houses.find((candidate) => candidate.id === nextHouseId);
+    if (!house) return;
+    updateSelection({ houseId: house.id, date: house.nights[0]?.date ?? "" });
+  }
 
   function updateForm(field: keyof BookingFormValues, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -83,11 +224,14 @@ export default function App() {
     event.preventDefault();
     setNotice("");
     setBookingError("");
-    const errors = getBookingErrors({
-      ...form,
-      selectedRoom,
-      selectedDate: date,
-    });
+    const errors = getBookingErrors(
+      {
+        ...form,
+        selectedRoom,
+        selectedDate: date,
+      },
+      language,
+    );
     setFormErrors(errors);
     if (Object.keys(errors).length) return;
 
@@ -102,32 +246,39 @@ export default function App() {
         rooms: Number(form.rooms),
       });
       setNotice(
-        `Booking confirmed! Reference ${result.bookingId}. ${result.rooms} ${result.roomType} room(s) reserved for ${result.name}.`,
+        translate(languageRef.current, "bookingSuccess", {
+          reference: result.bookingId,
+          rooms: result.rooms,
+          roomType: result.roomType,
+          name: result.name,
+        }),
       );
       setHouses(await getGuestHouses());
       setForm({ ...initialForm });
       setRoomTypeId("");
       setFormErrors({});
     } catch (error) {
-      setBookingError(
-        error instanceof Error ? error.message : "Booking failed. Please retry.",
-      );
+      setBookingError(getBookingErrorMessage(error, languageRef.current));
     } finally {
       setSubmitting(false);
     }
   }
 
-  const roomSummary = selectedNight?.rooms ?? [];
+  const roomSummary =
+    currentAvailability?.status === "loaded"
+      ? currentAvailability.rooms ?? []
+      : [];
 
   return (
     <div className="min-h-screen bg-stone-50">
-      <AppHeader />
+      <AppHeader language={language} onLanguageChange={changeLanguage} />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="mb-7">
-          <h2 className="text-2xl font-bold text-slate-900">Find your stay</h2>
+          <h2 className="text-2xl font-bold text-slate-900">
+            {translate(language, "findStay")}
+          </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Choose a guest house and night to view live mock availability and
-            reserve rooms.
+            {translate(language, "findStayDescription")}
           </p>
         </div>
         {loading ? (
@@ -137,7 +288,7 @@ export default function App() {
           >
             <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-green-100 border-t-green-700" />
             <p className="font-medium">
-              Loading guest houses and room availability…
+              {translate(language, "loadingGuestHouses")}
             </p>
           </div>
         ) : loadError ? (
@@ -145,18 +296,24 @@ export default function App() {
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-800"
           >
-            <p className="font-semibold">We couldn't load guest houses</p>
-            <p className="mt-1 text-sm">{loadError}</p>
+            <p className="font-semibold">
+              {translate(language, "loadErrorTitle")}
+            </p>
+            <p className="mt-1 text-sm">
+              {language === "en"
+                ? loadError
+                : translate(language, "loadError")}
+            </p>
             <button
               onClick={() => void loadHouses()}
               className="mt-3 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white"
             >
-              Try again
+              {translate(language, "retry")}
             </button>
           </div>
         ) : houses.length === 0 ? (
           <div className="rounded-xl border border-stone-200 bg-white p-8 text-center">
-            No guest houses are available at the moment.
+            {translate(language, "noGuestHouses")}
           </div>
         ) : (
           <>
@@ -164,13 +321,26 @@ export default function App() {
               houses={houses}
               houseId={houseId}
               date={date}
-              onHouseChange={setHouseId}
-              onDateChange={setDate}
+              language={language}
+              onHouseChange={selectHouse}
+              onDateChange={(nextDate) =>
+                updateSelection({ houseId, date: nextDate })
+              }
             />
             <RoomAvailability
               houseName={selectedHouse?.name ?? ""}
               date={date}
+              language={language}
               rooms={roomSummary}
+              loading={
+                !currentAvailability ||
+                currentAvailability.status === "loading"
+              }
+              error={
+                currentAvailability?.status === "error"
+                  ? translate(language, "roomAvailabilityError")
+                  : ""
+              }
               selectedRoomId={roomTypeId}
               onSelect={selectRoom}
               onSelectionChange={() => {
@@ -180,6 +350,7 @@ export default function App() {
             />
             <BookingForm
               date={date}
+              language={language}
               selectedRoom={selectedRoom}
               values={form}
               errors={formErrors}
@@ -192,8 +363,7 @@ export default function App() {
           </>
         )}
         <p className="mt-8 text-center text-xs text-slate-400">
-          Demo application · Availability and bookings are stored in mock
-          in-memory data.
+          {translate(language, "demoFooter")}
         </p>
       </main>
     </div>
