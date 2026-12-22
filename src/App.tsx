@@ -301,7 +301,7 @@ export default function App() {
               }
               error={
                 currentAvailability?.status === "error"
-                  ? currentAvailability.error
+                  ? currentAvailability.error ?? ""
                   : ""
               }
               selectedRoomId={roomTypeId}
