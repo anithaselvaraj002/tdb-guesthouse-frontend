@@ -71,6 +71,14 @@ function makeSeed(): GuestHouse[] {
 
 let houses = makeSeed();
 
+interface StoredBooking {
+  fingerprint: string;
+  confirmation: BookingConfirmation;
+  responseLost: boolean;
+}
+
+let bookingsByIdempotencyKey = new Map<string, StoredBooking>();
+
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -110,16 +118,27 @@ export async function getRoomAvailability(
   return night.rooms.map((room) => ({ ...room }));
 }
 
-export async function createBooking({
-  houseId,
-  date,
-  roomTypeId,
-  name,
-  phone,
-  rooms,
-}: BookingDetails): Promise<BookingConfirmation> {
+export async function createBooking(
+  details: BookingDetails,
+  idempotencyKey: string,
+): Promise<BookingConfirmation> {
   await wait(300);
+
+  const key = idempotencyKey.trim();
+  if (!key) {
+    throw new Error("An idempotency key is required to create a booking.");
+  }
+  const fingerprint = JSON.stringify(details);
+  const previous = bookingsByIdempotencyKey.get(key);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) {
+      throw new Error("This idempotency key was already used for another booking.");
+    }
+    return { ...previous.confirmation };
+  }
+
   maybeFail();
+  const { houseId, date, roomTypeId, name, phone, rooms } = details;
   const house = houses.find((item) => item.id === houseId);
   const night = house?.nights.find((item) => item.date === date);
   const room = night?.rooms.find((item) => item.id === roomTypeId);
@@ -146,14 +165,35 @@ export async function createBooking({
   }
 
   room.remaining -= rooms;
-  return {
+  const confirmation = {
     bookingId: `TDB-${Date.now().toString().slice(-7)}`,
     name: name.trim(),
     rooms,
     roomType: room.name,
   };
+  const storedBooking = {
+    fingerprint,
+    confirmation,
+    responseLost: false,
+  };
+  bookingsByIdempotencyKey.set(key, storedBooking);
+
+  if (
+    new URLSearchParams(window.location.search).get(
+      "simulateBookingResponseLoss",
+    ) === "1" &&
+    !storedBooking.responseLost
+  ) {
+    storedBooking.responseLost = true;
+    throw new Error(
+      "The booking was accepted, but its response was lost. Retry safely.",
+    );
+  }
+
+  return { ...confirmation };
 }
 
 export function resetMockData(): void {
   houses = makeSeed();
+  bookingsByIdempotencyKey = new Map();
 }
