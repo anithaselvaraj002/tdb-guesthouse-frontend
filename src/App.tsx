@@ -87,6 +87,7 @@ export default function App() {
   const [availability, setAvailability] = useState<AvailabilityState | null>(
     null,
   );
+  const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
   const [roomTypeId, setRoomTypeId] = useState("");
   const [form, setForm] = useState<BookingFormValues>(initialForm);
   const [formErrors, setFormErrors] = useState<BookingErrors>({});
@@ -206,7 +207,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [houseId, date, houses]);
+  }, [houseId, date, houses, availabilityRefresh]);
 
   useEffect(() => {
     setRoomTypeId("");
@@ -406,7 +407,11 @@ export default function App() {
             />
           </>
         )}
-        <MyBookings />
+        <MyBookings
+          onBookingCancelled={() =>
+            setAvailabilityRefresh((current) => current + 1)
+          }
+        />
         <p className="mt-8 text-center text-xs text-slate-400">
           {translate(language, "demoFooter")}
         </p>

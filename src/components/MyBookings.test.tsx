@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -110,5 +111,76 @@ describe("MyBookings", () => {
       screen.getByText(/Cancellation unavailable: check-in at .* has passed\./),
     ).toBeInTheDocument();
     expect(cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it("keeps the newest phone search results when requests resolve out of order", async () => {
+    let resolveFirst!: (records: BookingRecord[]) => void;
+    let resolveSecond!: (records: BookingRecord[]) => void;
+    vi.mocked(getBookingsByPhone).mockImplementation((number) =>
+      new Promise((resolve) => {
+        if (number === phone) resolveFirst = resolve;
+        else resolveSecond = resolve;
+      }),
+    );
+    const secondBooking = {
+      ...futureBooking,
+      bookingId: "TDB-2222222",
+      houseName: "Second Guest House",
+      phone: "9123456789",
+    };
+    render(<MyBookings />);
+    const phoneInput = screen.getByLabelText("Phone number");
+    const form = phoneInput.closest("form");
+    if (!form) throw new Error("Booking search form was not found.");
+
+    fireEvent.change(phoneInput, { target: { value: phone } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(getBookingsByPhone).toHaveBeenCalledWith(phone),
+    );
+
+    fireEvent.change(phoneInput, { target: { value: secondBooking.phone } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(getBookingsByPhone).toHaveBeenCalledWith(secondBooking.phone),
+    );
+
+    await act(async () => resolveSecond([secondBooking]));
+    expect(await screen.findByText("Second Guest House")).toBeInTheDocument();
+
+    await act(async () => resolveFirst([futureBooking]));
+    expect(screen.queryByText(futureBooking.houseName)).not.toBeInTheDocument();
+    expect(screen.getByText("Second Guest House")).toBeInTheDocument();
+  });
+
+  it("prevents a new search while cancellation is pending", async () => {
+    const user = userEvent.setup();
+    let resolveCancellation!: (record: BookingRecord) => void;
+    vi.mocked(cancelBooking).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    render(<MyBookings />);
+    const phoneInput = screen.getByLabelText("Phone number");
+    await user.type(phoneInput, phone);
+    await user.click(screen.getByRole("button", { name: "Find bookings" }));
+    await screen.findByText(futureBooking.houseName);
+
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+    expect(
+      screen.getByRole("button", { name: "Find bookings" }),
+    ).toBeDisabled();
+    fireEvent.change(phoneInput, { target: { value: "9123456789" } });
+    const form = phoneInput.closest("form");
+    if (!form) throw new Error("Booking search form was not found.");
+    fireEvent.submit(form);
+    expect(getBookingsByPhone).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      resolveCancellation({ ...futureBooking, status: "cancelled" }),
+    );
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
   });
 });

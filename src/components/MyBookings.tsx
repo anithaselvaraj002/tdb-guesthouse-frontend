@@ -7,17 +7,29 @@ import {
   isCheckInPassed,
 } from "../utils/date";
 
-export default function MyBookings() {
+interface MyBookingsProps {
+  onBookingCancelled?: () => void;
+}
+
+export default function MyBookings({
+  onBookingCancelled,
+}: MyBookingsProps) {
   const [phone, setPhone] = useState("");
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [searched, setSearched] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [cancellationError, setCancellationError] = useState("");
   const cancellationInFlight = useRef(new Set<string>());
+  const searchRequestId = useRef(0);
 
   async function searchBookings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (cancellationInFlight.current.size > 0) return;
+
+    const requestId = ++searchRequestId.current;
+    setSearching(false);
     setSearchError("");
     setCancellationError("");
     setBookings([]);
@@ -31,13 +43,18 @@ export default function MyBookings() {
 
     setSearching(true);
     try {
-      setBookings(await getBookingsByPhone(normalizedPhone));
+      const results = await getBookingsByPhone(normalizedPhone);
+      if (requestId === searchRequestId.current) {
+        setBookings(results);
+      }
     } catch (error) {
-      setSearchError(
-        error instanceof Error ? error.message : "Unable to find bookings.",
-      );
+      if (requestId === searchRequestId.current) {
+        setSearchError(
+          error instanceof Error ? error.message : "Unable to find bookings.",
+        );
+      }
     } finally {
-      setSearching(false);
+      if (requestId === searchRequestId.current) setSearching(false);
     }
   }
 
@@ -57,6 +74,8 @@ export default function MyBookings() {
     if (!window.confirm(`Cancel booking ${booking.bookingId}?`)) return;
 
     cancellationInFlight.current.add(booking.bookingId);
+    setCancelling(true);
+    const searchRequestIdAtCancellation = searchRequestId.current;
     setCancellationError("");
     setBookings((current) =>
       current.map((item) =>
@@ -68,22 +87,28 @@ export default function MyBookings() {
 
     try {
       const cancelled = await cancelBooking(booking.bookingId);
-      setBookings((current) =>
-        current.map((item) =>
-          item.bookingId === booking.bookingId ? cancelled : item,
-        ),
-      );
+      if (searchRequestIdAtCancellation === searchRequestId.current) {
+        setBookings((current) =>
+          current.map((item) =>
+            item.bookingId === booking.bookingId ? cancelled : item,
+          ),
+        );
+      }
+      onBookingCancelled?.();
     } catch (error) {
-      setBookings((current) =>
-        current.map((item) =>
-          item.bookingId === booking.bookingId ? booking : item,
-        ),
-      );
-      setCancellationError(
-        error instanceof Error ? error.message : "Unable to cancel booking.",
-      );
+      if (searchRequestIdAtCancellation === searchRequestId.current) {
+        setBookings((current) =>
+          current.map((item) =>
+            item.bookingId === booking.bookingId ? booking : item,
+          ),
+        );
+        setCancellationError(
+          error instanceof Error ? error.message : "Unable to cancel booking.",
+        );
+      }
     } finally {
       cancellationInFlight.current.delete(booking.bookingId);
+      setCancelling(cancellationInFlight.current.size > 0);
     }
   }
 
@@ -114,7 +139,7 @@ export default function MyBookings() {
         </label>
         <button
           type="submit"
-          disabled={searching}
+          disabled={searching || cancelling}
           className="self-end rounded-lg bg-temple-800 px-5 py-3 font-semibold text-white hover:bg-temple-900 disabled:cursor-not-allowed disabled:bg-stone-300"
         >
           {searching ? "Searching…" : "Find bookings"}
