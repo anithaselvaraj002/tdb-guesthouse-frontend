@@ -1,5 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { createBooking, getGuestHouses } from "./api/mockApi";
+import {
+  createBooking,
+  getGuestHouses,
+  getRoomAvailability,
+} from "./api/mockApi";
 import AppHeader from "./components/AppHeader";
 import BookingForm from "./components/BookingForm";
 import GuestHouseFilters from "./components/GuestHouseFilters";
@@ -8,18 +12,60 @@ import type {
   BookingErrors,
   BookingFormValues,
   GuestHouse,
+  RoomType,
 } from "./types";
 import { getBookingErrors } from "./utils/bookingValidation";
-import { isCheckInPassed } from "./utils/date";
 
 const initialForm: BookingFormValues = { name: "", phone: "", rooms: "1" };
+
+interface Selection {
+  houseId: string;
+  date: string;
+}
+
+interface AvailabilityState extends Selection {
+  status: "loading" | "loaded" | "error";
+  rooms?: RoomType[];
+  error?: string;
+}
+
+function readSelectionFromUrl(): Selection {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    houseId: params.get("houseId") ?? "",
+    date: params.get("night") ?? "",
+  };
+}
+
+function writeSelectionToUrl(selection: Selection, replace = false) {
+  const url = new URL(window.location.href);
+  if (selection.houseId) {
+    url.searchParams.set("houseId", selection.houseId);
+  } else {
+    url.searchParams.delete("houseId");
+  }
+  if (selection.date) {
+    url.searchParams.set("night", selection.date);
+  } else {
+    url.searchParams.delete("night");
+  }
+
+  if (replace) {
+    window.history.replaceState(window.history.state, "", url);
+  } else {
+    window.history.pushState(window.history.state, "", url);
+  }
+}
 
 export default function App() {
   const [houses, setHouses] = useState<GuestHouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [houseId, setHouseId] = useState("");
-  const [date, setDate] = useState("");
+  const [selection, setSelection] = useState<Selection>(readSelectionFromUrl);
+  const { houseId, date } = selection;
+  const [availability, setAvailability] = useState<AvailabilityState | null>(
+    null,
+  );
   const [roomTypeId, setRoomTypeId] = useState("");
   const [form, setForm] = useState<BookingFormValues>(initialForm);
   const [formErrors, setFormErrors] = useState<BookingErrors>({});
@@ -33,7 +79,6 @@ export default function App() {
     try {
       const data = await getGuestHouses();
       setHouses(data);
-      setHouseId((current) => current || data[0]?.id || "");
     } catch (error) {
       setLoadError(
         error instanceof Error
@@ -49,19 +94,80 @@ export default function App() {
     void loadHouses();
   }, []);
 
+  useEffect(() => {
+    function handlePopState() {
+      setAvailability(null);
+      setSelection(readSelectionFromUrl());
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   const selectedHouse = houses.find((house) => house.id === houseId);
   const selectedNight = selectedHouse?.nights.find(
     (night) => night.date === date,
   );
-  const selectedRoom = selectedNight?.rooms.find(
-    (room) => room.id === roomTypeId,
-  );
+  const currentAvailability =
+    availability?.houseId === houseId && availability.date === date
+      ? availability
+      : null;
+  const selectedRoom =
+    currentAvailability?.status === "loaded"
+      ? currentAvailability.rooms?.find((room) => room.id === roomTypeId)
+      : undefined;
 
   useEffect(() => {
-    if (selectedHouse && !date) {
-      setDate(selectedHouse.nights[0]?.date || "");
+    if (!houses.length) return;
+
+    const house =
+      houses.find((candidate) => candidate.id === houseId) ?? houses[0];
+    const night =
+      house.nights.find((candidate) => candidate.date === date) ??
+      house.nights[0];
+    const normalized = {
+      houseId: house.id,
+      date: night?.date ?? "",
+    };
+
+    if (normalized.houseId !== houseId || normalized.date !== date) {
+      setAvailability(null);
+      setSelection(normalized);
+      writeSelectionToUrl(normalized, true);
     }
-  }, [selectedHouse, date]);
+  }, [houses, houseId, date]);
+
+  useEffect(() => {
+    if (!selectedHouse || !selectedNight) return;
+
+    let active = true;
+    setAvailability({ houseId, date, status: "loading" });
+
+    void getRoomAvailability(houseId, date).then(
+      (rooms) => {
+        if (active) {
+          setAvailability({ houseId, date, status: "loaded", rooms });
+        }
+      },
+      (error: unknown) => {
+        if (active) {
+          setAvailability({
+            houseId,
+            date,
+            status: "error",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Unable to load room availability.",
+          });
+        }
+      },
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [houseId, date, houses]);
 
   useEffect(() => {
     setRoomTypeId("");
@@ -69,6 +175,19 @@ export default function App() {
     setNotice("");
     setBookingError("");
   }, [houseId, date]);
+
+  function updateSelection(next: Selection) {
+    if (next.houseId === houseId && next.date === date) return;
+    writeSelectionToUrl(next);
+    setAvailability(null);
+    setSelection(next);
+  }
+
+  function selectHouse(nextHouseId: string) {
+    const house = houses.find((candidate) => candidate.id === nextHouseId);
+    if (!house) return;
+    updateSelection({ houseId: house.id, date: house.nights[0]?.date ?? "" });
+  }
 
   function updateForm(field: keyof BookingFormValues, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -117,7 +236,10 @@ export default function App() {
     }
   }
 
-  const roomSummary = selectedNight?.rooms ?? [];
+  const roomSummary =
+    currentAvailability?.status === "loaded"
+      ? currentAvailability.rooms ?? []
+      : [];
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -164,13 +286,24 @@ export default function App() {
               houses={houses}
               houseId={houseId}
               date={date}
-              onHouseChange={setHouseId}
-              onDateChange={setDate}
+              onHouseChange={selectHouse}
+              onDateChange={(nextDate) =>
+                updateSelection({ houseId, date: nextDate })
+              }
             />
             <RoomAvailability
               houseName={selectedHouse?.name ?? ""}
               date={date}
               rooms={roomSummary}
+              loading={
+                !currentAvailability ||
+                currentAvailability.status === "loading"
+              }
+              error={
+                currentAvailability?.status === "error"
+                  ? currentAvailability.error
+                  : ""
+              }
               selectedRoomId={roomTypeId}
               onSelect={selectRoom}
               onSelectionChange={() => {
