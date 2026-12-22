@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createBooking, getGuestHouses, resetMockData } from "./mockApi";
+import {
+  cancelBooking,
+  createBooking,
+  getBookingsByPhone,
+  getGuestHouses,
+  resetMockData,
+} from "./mockApi";
 
 describe("mock booking API", () => {
   beforeEach(() => {
@@ -58,9 +64,9 @@ describe("mock booking API", () => {
     };
     window.history.replaceState({}, "", "/?simulateBookingResponseLoss=1");
 
-    await expect(createBooking(details, "lost-response-test-key")).rejects.toThrow(
-      /response was lost/i,
-    );
+    await expect(
+      createBooking(details, "lost-response-test-key"),
+    ).rejects.toThrow(/response was lost/i);
     const retry = await createBooking(details, "lost-response-test-key");
 
     expect(retry).toMatchObject({
@@ -73,5 +79,68 @@ describe("mock booking API", () => {
       (candidate) => candidate.id === "standard",
     )?.remaining;
     expect(remaining).toBe(6);
+  });
+
+  it("finds bookings by phone and restores inventory on cancellation", async () => {
+    const houses = await getGuestHouses();
+    const house = houses[0];
+    const night = house.nights[4];
+    const confirmation = await createBooking(
+      {
+        houseId: house.id,
+        date: night.date,
+        roomTypeId: "standard",
+        name: "Devotee Name",
+        phone: "9876543210",
+        rooms: 2,
+      },
+      "booking-cancellation-test-key",
+    );
+
+    const found = await getBookingsByPhone("9876543210");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      bookingId: confirmation.bookingId,
+      houseName: house.name,
+      date: night.date,
+      roomTypeName: "Standard Room",
+      rooms: 2,
+      status: "confirmed",
+    });
+
+    const cancelled = await cancelBooking(confirmation.bookingId);
+    expect(cancelled.status).toBe("cancelled");
+    expect((await getBookingsByPhone("9876543210"))[0].status).toBe(
+      "cancelled",
+    );
+    const refreshed = await getGuestHouses();
+    expect(
+      refreshed[0].nights[4].rooms.find((room) => room.id === "standard")
+        ?.remaining,
+    ).toBe(8);
+  });
+
+  it("leaves a booking confirmed when the cancellation API fails", async () => {
+    const houses = await getGuestHouses();
+    const night = houses[0].nights[4];
+    const confirmation = await createBooking(
+      {
+        houseId: houses[0].id,
+        date: night.date,
+        roomTypeId: "standard",
+        name: "Devotee Name",
+        phone: "9876543210",
+        rooms: 1,
+      },
+      "failed-cancellation-test-key",
+    );
+    window.history.replaceState({}, "", "/?simulateCancellationError=1");
+
+    await expect(cancelBooking(confirmation.bookingId)).rejects.toThrow(
+      /cancellation could not be completed/i,
+    );
+    expect((await getBookingsByPhone("9876543210"))[0].status).toBe(
+      "confirmed",
+    );
   });
 });

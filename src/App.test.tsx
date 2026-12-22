@@ -10,21 +10,22 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelBooking,
   createBooking,
+  getBookingsByPhone,
   getGuestHouses,
   getRoomAvailability,
 } from "./api/mockApi";
 import App from "./App";
 import { formatDate } from "./utils/date";
 import { languageStorageKey } from "./utils/i18n";
-import type {
-  BookingConfirmation,
-  GuestHouse,
-  RoomType,
-} from "./types";
+import type { BookingRecord, GuestHouse, RoomType } from "./types";
+import type { BookingConfirmation } from "./types";
 
 vi.mock("./api/mockApi", () => ({
+  cancelBooking: vi.fn(),
   createBooking: vi.fn(),
+  getBookingsByPhone: vi.fn(),
   getGuestHouses: vi.fn(),
   getRoomAvailability: vi.fn(),
 }));
@@ -32,6 +33,7 @@ vi.mock("./api/mockApi", () => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const firstNight = "2099-01-01";
@@ -70,6 +72,19 @@ const houses: GuestHouse[] = [
   },
 ];
 
+const booking: BookingRecord = {
+  bookingId: "TDB-1234567",
+  houseId: "gh-1",
+  houseName: "First guest house",
+  date: firstNight,
+  roomTypeId: "standard",
+  roomTypeName: "Standard Room",
+  checkInTime: "14:00",
+  phone: "9876543210",
+  rooms: 1,
+  status: "confirmed",
+};
+
 describe("guest house selection", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
@@ -83,6 +98,7 @@ describe("guest house selection", () => {
       rooms: 1,
       roomType: "Available room",
     });
+    vi.mocked(getBookingsByPhone).mockResolvedValue([]);
   });
 
   it("restores a guest house and night from a shared URL", async () => {
@@ -151,7 +167,9 @@ describe("guest house selection", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Devotee name"));
     await user.keyboard("Devotee Name");
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByLabelText("Phone number"));
+    expect(document.activeElement).toBe(
+      screen.getAllByLabelText("Phone number")[0],
+    );
     await user.keyboard("9876543210");
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("spinbutton"));
@@ -174,7 +192,7 @@ describe("guest house selection", () => {
     );
 
     const nameInput = screen.getByLabelText("Devotee name");
-    const phoneInput = screen.getByLabelText("Phone number");
+    const phoneInput = screen.getAllByLabelText("Phone number")[0];
     const roomsInput = screen.getByRole("spinbutton");
     expect(nameInput).toBeRequired();
     expect(phoneInput).toBeRequired();
@@ -210,7 +228,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
     await user.click(screen.getByRole("button", { name: "Book rooms" }));
 
     await user.selectOptions(screen.getByLabelText("Language"), "ml");
@@ -305,7 +326,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
 
     const form = screen.getByLabelText("Devotee name").closest("form");
     if (!form) throw new Error("Booking form was not found.");
@@ -342,7 +366,7 @@ describe("guest house selection", () => {
         await screen.findByRole("button", { name: /Available room/ }),
       );
     const nameInput = screen.getByLabelText("Devotee name");
-    const phoneInput = screen.getByLabelText("Phone number");
+    const phoneInput = screen.getAllByLabelText("Phone number")[0];
     const roomsInput = screen.getByRole("spinbutton");
     await user.type(nameInput, "Devotee Name");
     await user.type(phoneInput, "9876543210");
@@ -383,7 +407,10 @@ describe("guest house selection", () => {
       await screen.findByRole("button", { name: /Available room/ }),
     );
     await user.type(screen.getByLabelText("Devotee name"), "Devotee Name");
-    await user.type(screen.getByLabelText("Phone number"), "9876543210");
+    await user.type(
+      screen.getAllByLabelText("Phone number")[0],
+      "9876543210",
+    );
 
     await user.click(screen.getByRole("button", { name: "Book rooms" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -396,5 +423,29 @@ describe("guest house selection", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0][1]).toMatch(/^booking-/);
     expect(calls[1][1]).toBe(calls[0][1]);
+  });
+
+  it("refreshes room availability after a booking is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(getBookingsByPhone).mockResolvedValue([booking]);
+    vi.mocked(cancelBooking).mockResolvedValue({
+      ...booking,
+      status: "cancelled",
+    });
+    render(<App />);
+    await screen.findByText("Available room");
+    const initialRequestCount =
+      vi.mocked(getRoomAvailability).mock.calls.length;
+
+    await user.type(screen.getAllByLabelText("Phone number")[1], booking.phone);
+    await user.click(screen.getByRole("button", { name: "Find bookings" }));
+    await screen.findByText(booking.houseName);
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+
+    await waitFor(() =>
+      expect(getRoomAvailability).toHaveBeenCalledTimes(initialRequestCount + 1),
+    );
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
   });
 });

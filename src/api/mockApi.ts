@@ -1,6 +1,7 @@
 import type {
   BookingConfirmation,
   BookingDetails,
+  BookingRecord,
   GuestHouse,
   RoomType,
 } from "../types";
@@ -70,6 +71,7 @@ function makeSeed(): GuestHouse[] {
 }
 
 let houses = makeSeed();
+let bookings: BookingRecord[] = [];
 
 interface StoredBooking {
   fingerprint: string;
@@ -118,6 +120,21 @@ export async function getRoomAvailability(
   return night.rooms.map((room) => ({ ...room }));
 }
 
+export async function getBookingsByPhone(
+  phone: string,
+): Promise<BookingRecord[]> {
+  await wait(300);
+  maybeFail();
+  const normalizedPhone = phone.trim();
+  if (!/^[6-9]\d{9}$/.test(normalizedPhone)) {
+    throw new Error("Enter a valid 10-digit Indian mobile number.");
+  }
+
+  return bookings
+    .filter((booking) => booking.phone === normalizedPhone)
+    .map((booking) => ({ ...booking }));
+}
+
 export async function createBooking(
   details: BookingDetails,
   idempotencyKey: string,
@@ -149,7 +166,7 @@ export async function createBooking(
   const house = houses.find((item) => item.id === houseId);
   const night = house?.nights.find((item) => item.date === date);
   const room = night?.rooms.find((item) => item.id === roomTypeId);
-  if (!room) {
+  if (!house || !night || !room) {
     throw new Error(
       "Selected room is no longer available. Refresh and try again.",
     );
@@ -178,6 +195,19 @@ export async function createBooking(
     rooms,
     roomType: room.name,
   };
+  bookings.push({
+    bookingId: confirmation.bookingId,
+    houseId,
+    houseName: house.name,
+    date,
+    roomTypeId,
+    roomTypeName: room.name,
+    checkInTime: room.checkInTime,
+    phone,
+    rooms,
+    status: "confirmed",
+  });
+
   const storedBooking = {
     fingerprint,
     confirmation,
@@ -200,7 +230,41 @@ export async function createBooking(
   return { ...confirmation };
 }
 
+export async function cancelBooking(bookingId: string): Promise<BookingRecord> {
+  await wait(300);
+  maybeFail();
+  if (
+    new URLSearchParams(window.location.search).get(
+      "simulateCancellationError",
+    ) === "1"
+  ) {
+    throw new Error("The cancellation could not be completed. Please retry.");
+  }
+
+  const booking = bookings.find((item) => item.bookingId === bookingId);
+  if (!booking) {
+    throw new Error("Booking not found. Refresh the list and retry.");
+  }
+  if (booking.status === "cancelled") return { ...booking };
+  if (isCheckInPassed(booking.date, booking.checkInTime)) {
+    throw new Error("This booking can no longer be cancelled because check-in has passed.");
+  }
+
+  const room = houses
+    .find((house) => house.id === booking.houseId)
+    ?.nights.find((night) => night.date === booking.date)
+    ?.rooms.find((item) => item.id === booking.roomTypeId);
+  if (!room) {
+    throw new Error("Room inventory could not be updated for this booking.");
+  }
+
+  room.remaining = Math.min(room.total, room.remaining + booking.rooms);
+  booking.status = "cancelled";
+  return { ...booking };
+}
+
 export function resetMockData(): void {
   houses = makeSeed();
+  bookings = [];
   bookingsByIdempotencyKey = new Map();
 }
